@@ -18,19 +18,27 @@ export function ago(iso, now = Date.now()) {
   return `${Math.floor(s / 3600)} h ago`;
 }
 
-// The view count in the corner: a free counter service (Abacus) counts each visit, once per
-// browser tab, whether the scoreboard is opened directly or shown inside the club's site.
+// The count in the corner, from a free counter service (Abacus), whether the scoreboard is
+// opened directly or shown inside the club's site: views count once per browser tab; hits
+// count every time the page is opened (reloads too).
 const COUNTER = 'https://abacus.jasoncameron.dev';
-export const viewsText = (n) => `👁 ${n.toLocaleString('en-US')} ${n === 1 ? 'view' : 'views'}`;
-/** Counts this visit (first time in this tab) or just reads the count; null if the service is down. */
-export async function countView({ fetcher = fetch, session, key }) {
+const fmt = (n, one, many) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+export const viewsText = ({ views, hits }) => `👁 ${fmt(views, 'view', 'views')}${hits === null || hits === undefined ? '' : ` · ${fmt(hits, 'hit', 'hits')}`}`;
+/**
+ * Counts this opening of the page (`opened`: a view the first time in this tab, and a hit) or,
+ * on the minute refresh, just reads the numbers. Null if the service is down.
+ */
+export async function countView({ fetcher = fetch, session, ns, opened }) {
   try {
-    const counted = session.getItem('ncbcc_counted') === key;
-    const r = await fetcher(`${COUNTER}/${counted ? 'get' : 'hit'}/${key}`);
-    if (!r.ok) return null;
-    const { value } = await r.json();
-    if (!counted) session.setItem('ncbcc_counted', key);
-    return typeof value === 'number' ? value : null;
+    const counted = session.getItem('ncbcc_counted') === ns;
+    const value = (verb, name) => fetcher(`${COUNTER}/${verb}/${ns}/${name}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => (typeof j?.value === 'number' ? j.value : null), () => null);
+    const views = await value(counted ? 'get' : 'hit', 'views');
+    const hits = await value(opened ? 'hit' : 'get', 'hits');
+    if (views === null) return null;
+    if (!counted) session.setItem('ncbcc_counted', ns);
+    return { views, hits };
   } catch {
     return null;
   }
@@ -148,17 +156,17 @@ function start() {
   // The corner count: this page's own count on GitHub, a separate one when previewing elsewhere.
   let session;
   try { session = window.sessionStorage; session.getItem('x'); } catch { const m = new Map(); session = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }; }
-  const key = location.hostname.endsWith('github.io') ? `ncbcc-live-${location.hostname.split('.')[0]}/views` : 'ncbcc-live-preview/views';
+  const ns = location.hostname.endsWith('github.io') ? `ncbcc-live-${location.hostname.split('.')[0]}` : 'ncbcc-live-preview';
   const corner = document.createElement('div');
   corner.className = 'views';
   corner.hidden = true;
   document.body.appendChild(corner);
-  const views = async () => {
-    const n = await countView({ session, key });
+  const views = async (opened) => {
+    const n = await countView({ session, ns, opened });
     if (n !== null) { corner.textContent = viewsText(n); corner.hidden = false; }
   };
-  views();
-  setInterval(views, 60_000);
+  views(true);
+  setInterval(() => views(false), 60_000);
 
   load();
   setInterval(load, 30_000);
