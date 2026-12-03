@@ -1,6 +1,7 @@
 // NCBCC live scoreboard for players and parents. A plain page on GitHub Pages: it reads
 // data/live.json (sent by the event laptop about once a minute when scores change) and
-// shows each division's standings and ties. View only. No build step: edit and push.
+// shows each division's standings and ties, plus each division's live stream played right on
+// the page (data/streams.json). View only. No build step: edit and push.
 
 const STATUS = { upcoming: 'Upcoming', starting: 'Starting soon', playing: 'In progress', complete: 'Complete' };
 export const statusLabel = (s) => STATUS[s] ?? s;
@@ -44,6 +45,24 @@ export async function countView({ fetcher = fetch, session, ns, opened }) {
   }
 }
 
+// Each division's live stream (one camera per flight) comes from data/streams.json, e.g.
+// { "U11": "https://youtube.com/live/…" }. Only YouTube links are used; anything else is ignored.
+const YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be']);
+/** The video id in a YouTube link (…/live/ID, …/watch?v=ID, youtu.be/ID, …/embed/ID), or null. */
+export function streamVideoId(u) {
+  if (typeof u !== 'string') return null;
+  let url;
+  try { url = new URL(u); } catch { return null; }
+  if (url.protocol !== 'https:' || !YOUTUBE_HOSTS.has(url.hostname)) return null;
+  const parts = url.pathname.split('/').filter(Boolean);
+  const id = url.hostname === 'youtu.be' ? parts[0]
+    : parts[0] === 'watch' ? url.searchParams.get('v')
+    : ['live', 'embed'].includes(parts[0]) ? parts[1] : null;
+  return id && /^[\w-]{11}$/.test(id) ? id : null;
+}
+const watchButton = (division, placement, cls, text) =>
+  `<button class="${cls}" data-watch="${placement}" data-division="${escapeHtml(division)}">${text}</button>`;
+
 const tieKey = (division, t) => `${division}|${t.round}|${t.teamA}|${t.teamB}`;
 
 function standingsHtml(d) {
@@ -76,65 +95,173 @@ function matchHtml(m) {
 /** Whether a tie's matches show: as someone set it, or open while it's being played. */
 const isOpenTie = (division, t, open) => { const key = tieKey(division, t); return open.has(key) ? open.get(key) : t.status === 'playing'; };
 
-function tieHtml(division, t, open) {
+function tieHtml(division, t, open, hasStream) {
   const key = tieKey(division, t);
   const isOpen = isOpenTie(division, t, open);
   const body = !isOpen ? '' : t.matches
     ? `<ol class="matches">${t.matches.map(matchHtml).join('')}</ol>`
     : `<p class="note pad">Lineups show once both teams' lineups are in.</p>`;
+  const watch = hasStream && t.status === 'playing' ? `<div class="tie-watch">${watchButton(division, 'tie', 'watch-tie', '▶ Watch live')}</div>` : '';
   return `
     <div class="card tie" data-testid="tie">
       <button class="tie-head" data-tie="${escapeHtml(key)}" aria-expanded="${isOpen}">
         <span class="round">R${t.round} · </span><span class="teams">${escapeHtml(t.teamA)} <b class="score">${t.aWins}–${t.bWins}</b> ${escapeHtml(t.teamB)}</span><span class="chip ${t.status}">${statusLabel(t.status)}</span><span class="chev" aria-hidden="true">▾</span>
-      </button>${body}
+      </button>${watch}${body}
     </div>`;
 }
 
-/** The whole page body for one division. `open` maps tie keys someone opened or closed. */
-export function renderPage(snapshot, { division, open = new Map(), now = Date.now() }) {
+/**
+ * One division's page in two parts around the video: `top` (when it was updated, the
+ * division tabs) and `rest` (Watch, standings, ties). `open` maps tie keys someone opened or
+ * closed; `streams` maps divisions to stream links; `watching` is the division whose video is open.
+ */
+export function renderParts(snapshot, { division, open = new Map(), now = Date.now(), streams = {}, watching = null }) {
   const d = snapshot.divisions.find((x) => x.name === division) ?? snapshot.divisions[0];
   const when = new Date(snapshot.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const divs = snapshot.divisions.map((x) => `<button data-div="${escapeHtml(x.name)}" aria-pressed="${x.name === d?.name}">${escapeHtml(x.name)}</button>`).join('');
-  if (!d) return '<p class="note">The scoreboard will show here once the event starts.</p>';
+  if (!d) return { top: '<p class="note">The scoreboard will show here once the event starts.</p>', rest: '' };
+  const hasStream = Boolean(streamVideoId(streams?.[d.name]));
+  const watch = hasStream && watching !== d.name ? watchButton(d.name, 'tab', 'watch', `▶ Watch ${escapeHtml(d.name)} live`) : '';
   const rounds = [...new Set(d.ties.map((t) => t.round))].sort((a, b) => a - b);
   const allOpen = d.ties.length > 0 && d.ties.every((t) => isOpenTie(d.name, t, open));
   const allButton = d.ties.length ? `<button class="all" data-all="${allOpen ? 'close' : 'open'}">${allOpen ? 'Collapse all' : 'Expand all'}</button>` : '';
   const ties = rounds.length
-    ? rounds.map((r) => `<h3 class="title small">Round ${r}</h3>${d.ties.filter((t) => t.round === r).map((t) => tieHtml(d.name, t, open)).join('')}`).join('')
+    ? rounds.map((r) => `<h3 class="title small">Round ${r}</h3>${d.ties.filter((t) => t.round === r).map((t) => tieHtml(d.name, t, open, hasStream)).join('')}`).join('')
     : '<p class="note">The schedule will show here soon.</p>';
-  return `
+  return {
+    top: `
     <p class="updated" data-testid="updated">Updated ${when} · ${ago(snapshot.updatedAt, now)}</p>
-    <nav class="divs" aria-label="Divisions">${divs}</nav>
+    <nav class="divs" aria-label="Divisions">${divs}</nav>`,
+    rest: `${watch}
     ${standingsHtml(d)}
-    <section aria-labelledby="ties"><div class="ties-head"><h2 id="ties" class="title">Ties</h2>${allButton}</div>${ties}</section>`;
+    <section aria-labelledby="ties"><div class="ties-head"><h2 id="ties" class="title">Ties</h2>${allButton}</div>${ties}</section>`,
+  };
 }
 
-/** In the browser: load the data, refresh it every 30 seconds, and answer taps. */
-function start() {
+/** The whole page body for one division (see renderParts). */
+export function renderPage(snapshot, opts) {
+  const { top, rest } = renderParts(snapshot, opts);
+  return top + rest;
+}
+
+/** YouTube's player API, loaded once, the first time someone taps Watch. */
+function youTubeApi() {
+  if (window.YT?.Player) return Promise.resolve(window.YT);
+  window.ncbccYouTube ??= new Promise((resolve) => {
+    const before = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => { before?.(); resolve(window.YT); };
+    const s = document.createElement('script');
+    s.src = 'https://www.youtube.com/iframe_api';
+    document.head.appendChild(s);
+  });
+  return window.ncbccYouTube;
+}
+
+/**
+ * In the browser: load the data, refresh it every 30 seconds, answer taps, and play a
+ * division's stream on the page. Google Analytics gets: watch_live (a tap on Watch: division,
+ * and whether under the tabs or on a tie), watch_play (the video started), and watch_minute
+ * (each minute it plays). Returns a function that stops it all (for tests).
+ */
+export function start({ fetcher = fetch, timers = true } = {}) {
   const app = document.getElementById('app');
-  const state = { snapshot: null, division: decodeURIComponent(location.hash.slice(1)) || localStorage.getItem('ncbcc_division') || '', open: new Map(), failed: false };
+  // The video sits between two parts that redraw, so redrawing never reloads it.
+  app.innerHTML = '<div class="sb-top"></div><section class="player" aria-label="Live stream" hidden></section><div class="sb-rest"></div>';
+  const top = app.querySelector('.sb-top');
+  const box = app.querySelector('.player');
+  const rest = app.querySelector('.sb-rest');
+  // Remembering the division is a nicety: some phones block storage inside the club site's frame.
+  const saved = (() => { try { const s = window.localStorage; s.getItem('x'); return s; } catch { return null; } })();
+  const state = { snapshot: null, streams: {}, division: decodeURIComponent(location.hash.slice(1)) || saved?.getItem('ncbcc_division') || '', open: new Map(), failed: false, watching: null };
+  const track = (name, params) => window.gtag?.('event', name, params);
+  const intervals = [];
+  const every = (fn, ms) => { if (timers) intervals.push(setInterval(fn, ms)); };
+
   const draw = () => {
     if (!state.snapshot) return;
-    app.innerHTML = renderPage(state.snapshot, { division: state.division, open: state.open }) + (state.failed ? '<p class="note">Couldn\'t refresh just now; trying again.</p>' : '');
+    const parts = renderParts(state.snapshot, { division: state.division, open: state.open, streams: state.streams, watching: state.watching });
+    top.innerHTML = parts.top;
+    rest.innerHTML = parts.rest + (state.failed ? '<p class="note">Couldn\'t refresh just now; trying again.</p>' : '');
   };
   const load = async () => {
-    try {
-      const r = await fetch(`data/live.json?t=${Date.now()}`, { cache: 'no-store' });
-      if (!r.ok) throw new Error(String(r.status));
-      state.snapshot = await r.json();
+    const get = (path) => fetcher(`data/${path}?t=${Date.now()}`, { cache: 'no-store' });
+    const [live, streams] = await Promise.allSettled([
+      get('live.json').then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }),
+      get('streams.json').then((r) => (r.ok ? r.json() : {})),
+    ]);
+    if (streams.status === 'fulfilled' && streams.value && typeof streams.value === 'object') state.streams = streams.value;
+    if (live.status === 'fulfilled') {
+      state.snapshot = live.value;
       state.failed = false;
       if (!state.snapshot.divisions.some((d) => d.name === state.division)) state.division = state.snapshot.divisions[0]?.name ?? '';
-    } catch {
+    } else {
       state.failed = true;
-      if (!state.snapshot) app.innerHTML = '<p class="note">Couldn\'t load the scores. Check your connection; trying again.</p>';
+      if (!state.snapshot) top.innerHTML = '<p class="note">Couldn\'t load the scores. Check your connection; trying again.</p>';
     }
     draw();
   };
-  app.addEventListener('click', (e) => {
+
+  // The video: one at a time, for the division whose Watch was tapped.
+  let player = null;
+  let minutes = null;
+  const closeVideo = () => {
+    clearInterval(minutes);
+    minutes = null;
+    try { player?.destroy?.(); } catch { /* already gone */ }
+    player = null;
+    state.watching = null;
+    box.hidden = true;
+    box.innerHTML = '';
+  };
+  const openVideo = async (division, placement) => {
+    const id = streamVideoId(state.streams?.[division]);
+    if (!id) return;
+    if (state.watching === division) { box.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); return; }
+    closeVideo();
+    state.watching = division;
+    track('watch_live', { division, placement });
+    box.innerHTML = `<div class="player-head"><b>▶ ${escapeHtml(division)} live</b>
+      <a href="https://www.youtube.com/watch?v=${id}" target="_blank" rel="noopener">Open in YouTube ↗</a>
+      <button class="player-close" data-close aria-label="Close the video">✕</button></div>
+      <div class="player-frame"><div class="player-video"></div></div>`;
+    box.hidden = false;
+    draw();
+    box.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    const YT = await youTubeApi();
+    if (state.watching !== division) return; // closed or switched while YouTube loaded
+    let played = false;
+    player = new YT.Player(box.querySelector('.player-video'), {
+      videoId: id,
+      width: '100%',
+      height: '100%',
+      playerVars: { playsinline: 1, rel: 0, autoplay: 1 },
+      events: {
+        onStateChange: (e) => {
+          if (e.data !== YT.PlayerState.PLAYING) return;
+          if (!played) { played = true; track('watch_play', { division }); }
+          minutes ??= setInterval(() => {
+            if (player?.getPlayerState?.() === YT.PlayerState.PLAYING) track('watch_minute', { division });
+          }, 60_000);
+        },
+      },
+    });
+  };
+
+  const onClick = (e) => {
+    const watch = e.target.closest('[data-watch]');
+    if (watch) {
+      openVideo(watch.dataset.division, watch.dataset.watch);
+      return;
+    }
+    if (e.target.closest('[data-close]')) {
+      closeVideo();
+      draw();
+      return;
+    }
     const div = e.target.closest('[data-div]');
     if (div) {
       state.division = div.dataset.div;
-      localStorage.setItem('ncbcc_division', state.division);
+      try { saved?.setItem('ncbcc_division', state.division); } catch { /* full or blocked */ }
       history.replaceState(null, '', `#${encodeURIComponent(state.division)}`);
       window.gtag?.('event', 'select_division', { division: state.division });
       draw();
@@ -152,7 +279,8 @@ function start() {
       state.open.set(tie.dataset.tie, tie.getAttribute('aria-expanded') !== 'true');
       draw();
     }
-  });
+  };
+  app.addEventListener('click', onClick);
   // The corner count: this page's own count on GitHub, a separate one when previewing elsewhere.
   let session;
   try { session = window.sessionStorage; session.getItem('x'); } catch { const m = new Map(); session = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }; }
@@ -162,15 +290,23 @@ function start() {
   corner.hidden = true;
   document.body.appendChild(corner);
   const views = async (opened) => {
-    const n = await countView({ session, ns, opened });
+    const n = await countView({ fetcher, session, ns, opened });
     if (n !== null) { corner.textContent = viewsText(n); corner.hidden = false; }
   };
   views(true);
-  setInterval(() => views(false), 60_000);
+  every(() => views(false), 60_000);
 
   load();
-  setInterval(load, 30_000);
-  setInterval(draw, 30_000); // keep "2 min ago" honest between updates
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+  every(load, 30_000);
+  every(draw, 30_000); // keep "2 min ago" honest between updates
+  const onVisible = () => { if (!document.hidden) load(); };
+  document.addEventListener('visibilitychange', onVisible);
+  return () => {
+    intervals.forEach(clearInterval);
+    closeVideo();
+    app.removeEventListener('click', onClick);
+    document.removeEventListener('visibilitychange', onVisible);
+    corner.remove();
+  };
 }
 if (typeof document !== 'undefined' && document.getElementById('app')) start();
