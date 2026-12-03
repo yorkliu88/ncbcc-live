@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NCBCC Live Scores</title>
+  <meta name="description" content="Live scores and standings from the NorCal Badminton Club Championship.">
+  <link rel="stylesheet" href="style.css">
+  <!-- RisingStars Infinite's Google Analytics, the same as on risingstarsinfinite.com.
+       Shown inside the site's Live Scores page, the site already counts the visit, so the
+       scoreboard counts a page view only when opened directly. Division taps are events. -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-VFN6Z5LWKX"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){ dataLayer.push(arguments); }
+    gtag('js', new Date());
+    gtag('config', 'G-VFN6Z5LWKX', { send_page_view: window.self === window.top });
+  </script>
+</head>
+<body>
+  <header class="band">
+    <div class="wrap head">
+      <div class="logo">NC</div>
+      <div class="brand"><b>NCBCC Live</b><span>NorCal Badminton Club Championship</span></div>
+    </div>
+  </header>
+  <main class="wrap" id="app"><p class="note">Loading the scores…</p></main>
+  <footer class="wrap note foot">Scores are entered by the umpires and show here within a few minutes. Official results are at the tournament desk.</footer>
+  <script type="module" src="scoreboard.js"></script>
+</body>
+</html>
