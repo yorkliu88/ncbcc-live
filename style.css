@@ -59,6 +59,21 @@ table.standings { width: 100%; border-collapse: collapse; font-size: 14px; }
 .matches .games { grid-area: games; text-align: center; color: var(--fg); white-space: nowrap; }
 .matches .game + .game { margin-left: 6px; }
 .matches .state { color: var(--muted); font-size: 12px; font-weight: 600; margin-left: 6px; }
+/* Live stream: a Watch button under the tabs, a smaller one on ties being played, and the video
+   itself, which stays at the top while the scores scroll under it (at most 45% of the screen). */
+:root { --live: #d93025; --live-ink: #fff; }
+@media (prefers-color-scheme: dark) { :root { --live: #ff5a4e; --live-ink: #1a0503; } }
+.watch { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; margin: 0 0 12px; border: 0; border-radius: 12px; background: var(--live); color: var(--live-ink); font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; box-shadow: var(--shadow); }
+.tie-watch { display: flex; justify-content: flex-end; padding: 0 14px 10px; margin-top: -4px; }
+.watch-tie { font: inherit; font-size: 13px; font-weight: 700; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1.5px solid var(--live); background: none; color: var(--live); cursor: pointer; }
+.player { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 4px 0 10px; }
+.player[hidden] { display: none; }
+.player-head { display: flex; align-items: center; gap: 10px; margin: 0 2px 6px; font-size: 14px; }
+.player-head b { color: var(--live); }
+.player-head a { margin-left: auto; color: var(--muted); font-size: 13px; font-weight: 600; }
+.player-close { font: inherit; font-size: 16px; min-width: 40px; min-height: 40px; border-radius: 10px; border: 1.5px solid var(--border); background: var(--surface); color: var(--fg); cursor: pointer; }
+.player-frame { position: relative; width: min(100%, calc(45vh * 16 / 9)); aspect-ratio: 16 / 9; margin: 0 auto; background: #000; border-radius: 12px; overflow: hidden; }
+.player-frame > * { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .foot { padding-bottom: 56px; } /* room for the view count */
 .views { position: fixed; right: 10px; bottom: 10px; font-size: 12px; font-weight: 600; color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 5px 11px; box-shadow: var(--shadow); }
 .views[hidden] { display: none; }
