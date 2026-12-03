@@ -101,12 +101,17 @@ function tieHtml(division, t, open, hasStream) {
   const body = !isOpen ? '' : t.matches
     ? `<ol class="matches">${t.matches.map(matchHtml).join('')}</ol>`
     : `<p class="note pad">Lineups show once both teams' lineups are in.</p>`;
-  const watch = hasStream && t.status === 'playing' ? `<div class="tie-watch">${watchButton(division, 'tie', 'watch-tie', '▶ Watch live')}</div>` : '';
+  const names = `<span class="round">R${t.round} · </span><span class="teams">${escapeHtml(t.teamA)} <b class="score">${t.aWins}–${t.bWins}</b> ${escapeHtml(t.teamB)}</span>`;
+  const status = `<span class="chip ${t.status}">${statusLabel(t.status)}</span><span class="chev" aria-hidden="true">▾</span>`;
+  const toggle = (cls, inner, extra = '') => `<button class="${cls}" data-tie="${escapeHtml(key)}" aria-expanded="${isOpen}"${extra}>${inner}</button>`;
+  // A tie being played with a stream gets a small Watch pill just before its status. A button
+  // can't hold another button, so the row is two halves of the same open/close around the pill.
+  const head = hasStream && t.status === 'playing'
+    ? `<div class="tie-row">${toggle('tie-head', names)}<div class="tie-actions">${watchButton(division, 'tie', 'watch-chip', '▶ Watch')}${toggle('tie-end', status, ' tabindex="-1" aria-hidden="true"')}</div></div>`
+    : toggle('tie-head', names + status);
   return `
     <div class="card tie" data-testid="tie">
-      <button class="tie-head" data-tie="${escapeHtml(key)}" aria-expanded="${isOpen}">
-        <span class="round">R${t.round} · </span><span class="teams">${escapeHtml(t.teamA)} <b class="score">${t.aWins}–${t.bWins}</b> ${escapeHtml(t.teamB)}</span><span class="chip ${t.status}">${statusLabel(t.status)}</span><span class="chev" aria-hidden="true">▾</span>
-      </button>${watch}${body}
+      ${head}${body}
     </div>`;
 }
 
@@ -210,6 +215,7 @@ export function start({ fetcher = fetch, timers = true } = {}) {
     try { player?.destroy?.(); } catch { /* already gone */ }
     player = null;
     state.watching = null;
+    app.classList.remove('watching');
     box.hidden = true;
     box.innerHTML = '';
   };
@@ -219,9 +225,9 @@ export function start({ fetcher = fetch, timers = true } = {}) {
     if (state.watching === division) { box.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); return; }
     closeVideo();
     state.watching = division;
+    app.classList.add('watching');
     track('watch_live', { division, placement });
     box.innerHTML = `<div class="player-head"><b>▶ ${escapeHtml(division)} live</b>
-      <a href="https://www.youtube.com/watch?v=${id}" target="_blank" rel="noopener">Open in YouTube ↗</a>
       <button class="player-close" data-close aria-label="Close the video">✕</button></div>
       <div class="player-frame"><div class="player-video"></div></div>`;
     box.hidden = false;
