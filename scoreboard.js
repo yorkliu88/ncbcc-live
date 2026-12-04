@@ -126,7 +126,7 @@ export function renderParts(snapshot, { division, open = new Map(), now = Date.n
   const divs = snapshot.divisions.map((x) => `<button data-div="${escapeHtml(x.name)}" aria-pressed="${x.name === d?.name}">${escapeHtml(x.name)}</button>`).join('');
   if (!d) return { top: '<p class="note">The scoreboard will show here once the event starts.</p>', rest: '' };
   const hasStream = Boolean(streamVideoId(streams?.[d.name]));
-  const watch = hasStream && watching !== d.name ? watchButton(d.name, 'tab', 'watch', `▶ Watch ${escapeHtml(d.name)} live`) : '';
+  const watch = hasStream && watching !== d.name ? watchButton(d.name, 'tab', 'watch', `▶ Watch ${escapeHtml(d.name)} Live`) : '';
   const rounds = [...new Set(d.ties.map((t) => t.round))].sort((a, b) => a - b);
   const allOpen = d.ties.length > 0 && d.ties.every((t) => isOpenTie(d.name, t, open));
   const allButton = d.ties.length ? `<button class="all" data-all="${allOpen ? 'close' : 'open'}">${allOpen ? 'Collapse all' : 'Expand all'}</button>` : '';
@@ -227,7 +227,7 @@ export function start({ fetcher = fetch, timers = true } = {}) {
     state.watching = division;
     app.classList.add('watching');
     track('watch_live', { division, placement });
-    box.innerHTML = `<div class="player-head"><b>▶ ${escapeHtml(division)} live</b>
+    box.innerHTML = `<div class="player-head"><b>▶ ${escapeHtml(division)} Live</b>
       <button class="player-close" data-close aria-label="Close the video">✕</button></div>
       <div class="player-frame"><div class="player-video"></div></div>`;
     box.hidden = false;
