@@ -165,7 +165,11 @@ export function renderParts(snapshot, { division, open = new Map(), now = Date.n
   const divs = snapshot.divisions.map((x) => `<button data-div="${escapeHtml(x.name)}" aria-pressed="${x.name === d?.name}">${escapeHtml(x.name)}</button>`).join('');
   if (!d) return { top: '<p class="note">The scoreboard will show here once the event starts.</p>', rest: '' };
   const hasStream = Boolean(streamSource(streams?.[d.name]));
-  const watch = hasStream && watching !== d.name ? watchButton(d.name, 'tab', 'watch', `▶ Watch ${escapeHtml(d.name)} Live`) : '';
+  // A division with a second camera on another court: "U17/U19 B" in the streams file gets its
+  // own Watch button, and the division's own link becomes camera A. Ties still open camera A.
+  const more = Object.keys(streams ?? {}).filter((k) => k.startsWith(`${d.name} `) && streamSource(streams[k])).sort();
+  const tabButton = (key, label) => (watching !== key ? watchButton(key, 'tab', 'watch', `▶ Watch ${escapeHtml(label)} Live`) : '');
+  const watch = (hasStream ? tabButton(d.name, more.length ? `${d.name} A` : d.name) : '') + more.map((k) => tabButton(k, k)).join('');
   const rounds = [...new Set(d.ties.map((t) => t.round))].sort((a, b) => a - b);
   const allOpen = d.ties.length > 0 && d.ties.every((t) => isOpenTie(d.name, t, open));
   const allButton = d.ties.length ? `<button class="all" data-all="${allOpen ? 'close' : 'open'}">${allOpen ? 'Collapse all' : 'Expand all'}</button>` : '';
