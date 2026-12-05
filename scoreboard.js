@@ -46,7 +46,21 @@ export async function countView({ fetcher = fetch, session, ns, opened }) {
 }
 
 // Each division's live stream (one camera per flight) comes from data/streams.json, e.g.
-// { "U11": "https://youtube.com/live/…" }. Only YouTube links are used; anything else is ignored.
+// { "U11": "https://youtube.com/live/…" } or { "U11": "https://www.twitch.tv/<channel>" }.
+// Only YouTube and Twitch links are used; anything else is ignored.
+/**
+ * The links in use from data/streams.json: either the plain list above, or both sets kept side
+ * by side with one word picking which plays, so switching is a one-word edit ("off": no videos):
+ * { "use": "twitch", "twitch": { "U11": "https://www.twitch.tv/…" }, "youtube": { "U11": "…" } }
+ */
+export function activeStreams(file) {
+  const isList = (x) => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
+  if (!isList(file)) return {};
+  if (!Object.hasOwn(file, 'use')) return file;
+  const which = typeof file.use === 'string' ? file.use.trim().toLowerCase() : '';
+  const set = which !== 'use' && Object.hasOwn(file, which) ? file[which] : null;
+  return isList(set) ? set : {};
+}
 const YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be']);
 /** The video id in a YouTube link (…/live/ID, …/watch?v=ID, youtu.be/ID, …/embed/ID), or null. */
 export function streamVideoId(u) {
@@ -60,6 +74,31 @@ export function streamVideoId(u) {
     : ['live', 'embed'].includes(parts[0]) ? parts[1] : null;
   return id && /^[\w-]{11}$/.test(id) ? id : null;
 }
+const TWITCH_HOSTS = new Set(['twitch.tv', 'www.twitch.tv', 'm.twitch.tv']);
+/** What a stream link plays: { kind: 'youtube', id }, { kind: 'twitch', channel }, or null. */
+export function streamSource(u) {
+  const id = streamVideoId(u);
+  if (id) return { kind: 'youtube', id };
+  if (typeof u !== 'string') return null;
+  let url;
+  try { url = new URL(u); } catch { return null; }
+  if (url.protocol !== 'https:' || !TWITCH_HOSTS.has(url.hostname)) return null;
+  const parts = url.pathname.split('/').filter(Boolean);
+  return parts.length === 1 && /^\w{4,25}$/.test(parts[0]) ? { kind: 'twitch', channel: parts[0].toLowerCase() } : null;
+}
+/**
+ * Twitch plays only inside websites it is told about, and it checks every one the video sits in:
+ * this page, and on the club site the frames Google Sites wraps it in. `ancestors` is the
+ * browser's list of those (location.ancestorOrigins); a browser that won't say gets the usual ones.
+ */
+export function twitchParents(host, ancestors) {
+  const outer = ancestors === undefined
+    ? ['www.risingstarsinfinite.com', 'risingstarsinfinite.com', 'www.gstatic.com', 'sites.google.com']
+    : Array.from(ancestors, (o) => { try { return new URL(o).hostname; } catch { return ''; } });
+  return [...new Set([host, ...outer])].filter((h) => /^[a-z0-9.-]+$/i.test(h));
+}
+/** The same video, however its link is written. */
+const sameSource = (a, b) => Boolean(a && b) && a.kind === b.kind && (a.id ?? a.channel) === (b.id ?? b.channel);
 const watchButton = (division, placement, cls, text) =>
   `<button class="${cls}" data-watch="${placement}" data-division="${escapeHtml(division)}">${text}</button>`;
 
@@ -125,7 +164,7 @@ export function renderParts(snapshot, { division, open = new Map(), now = Date.n
   const when = new Date(snapshot.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const divs = snapshot.divisions.map((x) => `<button data-div="${escapeHtml(x.name)}" aria-pressed="${x.name === d?.name}">${escapeHtml(x.name)}</button>`).join('');
   if (!d) return { top: '<p class="note">The scoreboard will show here once the event starts.</p>', rest: '' };
-  const hasStream = Boolean(streamVideoId(streams?.[d.name]));
+  const hasStream = Boolean(streamSource(streams?.[d.name]));
   const watch = hasStream && watching !== d.name ? watchButton(d.name, 'tab', 'watch', `▶ Watch ${escapeHtml(d.name)} Live`) : '';
   const rounds = [...new Set(d.ties.map((t) => t.round))].sort((a, b) => a - b);
   const allOpen = d.ties.length > 0 && d.ties.every((t) => isOpenTie(d.name, t, open));
@@ -162,6 +201,19 @@ function youTubeApi() {
   return window.ncbccYouTube;
 }
 
+/** Twitch's player script, loaded once, the first time someone taps Watch on a Twitch stream. */
+function twitchApi() {
+  if (window.Twitch?.Player) return Promise.resolve(window.Twitch);
+  window.ncbccTwitch ??= new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://player.twitch.tv/js/embed/v1.js';
+    s.onload = () => resolve(window.Twitch);
+    s.onerror = () => { window.ncbccTwitch = null; reject(new Error('Twitch player did not load')); };
+    document.head.appendChild(s);
+  });
+  return window.ncbccTwitch;
+}
+
 /**
  * In the browser: load the data, refresh it every 30 seconds, answer taps, and play a
  * division's stream on the page. Google Analytics gets: watch_live (a tap on Watch: division,
@@ -194,7 +246,15 @@ export function start({ fetcher = fetch, timers = true } = {}) {
       get('live.json').then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }),
       get('streams.json').then((r) => (r.ok ? r.json() : {})),
     ]);
-    if (streams.status === 'fulfilled' && streams.value && typeof streams.value === 'object') state.streams = streams.value;
+    if (streams.status === 'fulfilled') {
+      state.streams = activeStreams(streams.value);
+      // A switch (Twitch ⇄ YouTube, a new link, or "off") reaches a video that's already open.
+      if (state.watching) {
+        const now = streamSource(state.streams[state.watching]);
+        if (!now) closeVideo();
+        else if (!sameSource(now, showing)) openVideo(state.watching, null, { swap: true });
+      }
+    }
     if (live.status === 'fulfilled') {
       state.snapshot = live.value;
       state.failed = false;
@@ -209,7 +269,11 @@ export function start({ fetcher = fetch, timers = true } = {}) {
   // The video: one at a time, for the division whose Watch was tapped.
   let player = null;
   let minutes = null;
+  let showing = null; // what the open video plays
+  let opening = 0; // bumped on every open and close, so a player still loading knows it's stale
   const closeVideo = () => {
+    opening += 1;
+    showing = null;
     clearInterval(minutes);
     minutes = null;
     try { player?.destroy?.(); } catch { /* already gone */ }
@@ -219,35 +283,56 @@ export function start({ fetcher = fetch, timers = true } = {}) {
     box.hidden = true;
     box.innerHTML = '';
   };
-  const openVideo = async (division, placement) => {
-    const id = streamVideoId(state.streams?.[division]);
-    if (!id) return;
-    if (state.watching === division) { box.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); return; }
+  // `swap`: the streams file changed under an open video, so it changes over quietly (no tap to
+  // count, no scrolling the viewer back up).
+  const openVideo = async (division, placement, { swap = false } = {}) => {
+    const source = streamSource(state.streams?.[division]);
+    if (!source) return;
+    if (!swap && state.watching === division) { box.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); return; }
     closeVideo();
+    const ticket = opening;
     state.watching = division;
+    showing = source;
     app.classList.add('watching');
-    track('watch_live', { division, placement });
+    if (!swap) track('watch_live', { division, placement });
     box.innerHTML = `<div class="player-head"><b>▶ ${escapeHtml(division)} Live</b>
       <button class="player-close" data-close aria-label="Close the video">✕</button></div>
       <div class="player-frame"><div class="player-video"></div></div>`;
     box.hidden = false;
     draw();
-    box.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-    const YT = await youTubeApi();
-    if (state.watching !== division) return; // closed or switched while YouTube loaded
+    if (!swap) box.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    // YouTube starts muted so it starts by itself (inside the club site's frames, browsers allow sound
+    // only after a tap on the video; its speaker icon turns sound on). Twitch's player waits for a tap
+    // on ▶ even when muted (tested 12/4), so it starts with sound and that one tap is all it takes.
     let played = false;
+    const playing = (isPlaying) => {
+      if (!played) { played = true; track('watch_play', { division }); }
+      minutes ??= setInterval(() => { if (isPlaying()) track('watch_minute', { division }); }, 60_000);
+    };
+    if (source.kind === 'twitch') {
+      let Twitch;
+      try { Twitch = await twitchApi(); } catch { return; }
+      if (ticket !== opening) return; // closed or switched while Twitch loaded
+      player = new Twitch.Player(box.querySelector('.player-video'), {
+        channel: source.channel,
+        parent: twitchParents(location.hostname, location.ancestorOrigins),
+        width: '100%',
+        height: '100%',
+        autoplay: true,
+      });
+      player.addEventListener(Twitch.Player.PLAYING, () => playing(() => player?.isPaused?.() === false));
+      return;
+    }
+    const YT = await youTubeApi();
+    if (ticket !== opening) return; // closed or switched while YouTube loaded
     player = new YT.Player(box.querySelector('.player-video'), {
-      videoId: id,
+      videoId: source.id,
       width: '100%',
       height: '100%',
-      playerVars: { playsinline: 1, rel: 0, autoplay: 1 },
+      playerVars: { playsinline: 1, rel: 0, autoplay: 1, mute: 1 },
       events: {
         onStateChange: (e) => {
-          if (e.data !== YT.PlayerState.PLAYING) return;
-          if (!played) { played = true; track('watch_play', { division }); }
-          minutes ??= setInterval(() => {
-            if (player?.getPlayerState?.() === YT.PlayerState.PLAYING) track('watch_minute', { division });
-          }, 60_000);
+          if (e.data === YT.PlayerState.PLAYING) playing(() => player?.getPlayerState?.() === YT.PlayerState.PLAYING);
         },
       },
     });
