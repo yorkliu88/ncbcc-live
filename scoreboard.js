@@ -169,7 +169,8 @@ export function renderParts(snapshot, { division, open = new Map(), now = Date.n
   // own Watch button, and the division's own link becomes camera A. Ties still open camera A.
   const more = Object.keys(streams ?? {}).filter((k) => k.startsWith(`${d.name} `) && streamSource(streams[k])).sort();
   const tabButton = (key, label) => (watching !== key ? watchButton(key, 'tab', 'watch', `▶ Watch ${escapeHtml(label)} Live`) : '');
-  const watch = (hasStream ? tabButton(d.name, more.length ? `${d.name} A` : d.name) : '') + more.map((k) => tabButton(k, k)).join('');
+  const buttons = [hasStream ? tabButton(d.name, more.length ? `${d.name} A` : d.name) : '', ...more.map((k) => tabButton(k, k))].filter(Boolean);
+  const watch = buttons.length > 1 ? `<div class="watch-row">${buttons.join('')}</div>` : buttons.join(''); // side by side
   const rounds = [...new Set(d.ties.map((t) => t.round))].sort((a, b) => a - b);
   const allOpen = d.ties.length > 0 && d.ties.every((t) => isOpenTie(d.name, t, open));
   const allButton = d.ties.length ? `<button class="all" data-all="${allOpen ? 'close' : 'open'}">${allOpen ? 'Collapse all' : 'Expand all'}</button>` : '';
