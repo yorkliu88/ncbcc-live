@@ -1,0 +1,11 @@
+{
+  "use": "twitch",
+  "twitch": {
+    "U11": "https://www.twitch.tv/risingstars_livecam_4",
+    "U13": "https://www.twitch.tv/risingstars_livecam_1",
+    "U15": "https://www.twitch.tv/risingstars_livecam_1",
+    "U17/U19": "https://www.twitch.tv/risingstars_livecam_2",
+    "U17/U19 B": "https://www.twitch.tv/risingstars_livecam_3"
+  },
+  "youtube": {}
+}

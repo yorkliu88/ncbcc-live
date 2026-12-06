@@ -154,16 +154,85 @@ function tieHtml(division, t, open, hasStream) {
     </div>`;
 }
 
+// Once every tie is complete the page is the event's results page: the final date and time, every
+// age group's placings in one table always on top, the age-group buttons under it (none picked at
+// first), and Watch buttons that only say the stream has ended.
+/** Whether the event is over: every division has ties, and every tie is complete. */
+export function isFinal(snapshot) {
+  const divs = snapshot?.divisions ?? [];
+  return divs.length > 0 && divs.every((d) => d.ties.length > 0 && d.ties.every((t) => t.status === 'complete'));
+}
+
+// The event's own clock, wherever the page is read. Newer browsers put a narrow space before "PM".
+const inEventTime = (iso, opts) => new Date(iso).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', ...opts }).replace(/ /g, ' ');
+/** When the last result came in, in California: "Saturday, December 5, 2026", "December 5, 2026", "8:26 PM", "2026". */
+export function finalWhen(iso) {
+  return {
+    date: inEventTime(iso, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }),
+    day: inEventTime(iso, { month: 'long', day: 'numeric', year: 'numeric' }),
+    time: inEventTime(iso, { hour: 'numeric', minute: '2-digit', hour12: true }), // "8:26 PM" even where phones use 24-hour time
+    year: inEventTime(iso, { year: 'numeric' }),
+  };
+}
+
+/** "NCBCC 2026": the event's name with its year (the laptop sends just "NCBCC"). */
+export function eventName(snapshot) {
+  const name = String(snapshot?.event ?? '').trim() || 'NCBCC';
+  return /\b\d{4}\b/.test(name) ? name : `${name} ${finalWhen(snapshot.updatedAt).year}`;
+}
+
+const MEDALS = ['🥇', '🥈', '🥉'];
+const ordinal = (n) => `${n}${(n % 100 >= 11 && n % 100 <= 13) ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
+
+/** The celebration on top: congratulations to the champions, and thanks to everyone. */
+function heroHtml(snapshot) {
+  const ev = escapeHtml(eventName(snapshot));
+  const divs = snapshot.divisions.filter((d) => d.standings.length);
+  const champs = [...new Set(divs.map((d) => d.standings[0].team))];
+  const groups = divs.length === 2 ? 'both age groups' : `all ${divs.length} age groups`;
+  const champ = champs.length === 1
+    ? `<b>${escapeHtml(champs[0])}</b>, champions in ${groups}!`
+    : `Champions: ${divs.map((d) => `<b>${escapeHtml(d.standings[0].team)}</b> (${escapeHtml(d.name)})`).join(', ')}`;
+  return `
+    <section class="hero" aria-label="Congratulations">
+      <div class="spark" aria-hidden="true">🎉 🏸 🏆 🏸 🎉</div>
+      <p class="kicker">${ev} · Final results</p>
+      <h2>Congratulations!</h2>
+      <p class="champ">${champ}</p>
+      <p class="thanks">Thank you to every player, family, coach, umpire and volunteer who made ${ev} a wonderful day of badminton!</p>
+    </section>`;
+}
+
+/** A podium card per age group: its teams in place order, the champion in gold. A tap on the name opens it. */
+function podiumsHtml(snapshot) {
+  // Cards are narrow on a phone: a name may break where its words join ("EBCx|Synergy",
+  // "Rising|Stars"), never in the middle of a word.
+  const breakable = (s) => escapeHtml(s).replace(/([a-z])(?=[A-Z])/g, '$1<wbr>');
+  const row = (r, i) => `<li${i === 0 ? ' class="first"' : ''}><span class="pl">${MEDALS[i] ? `<span class="medal">${MEDALS[i]}</span> ` : ''}${ordinal(i + 1)}</span> `
+    + `<span class="nm">${breakable(r.team)}${r.drawLots ? ' <span class="lots-mark" title="Level on every tiebreaker: lots were drawn">⚖</span>' : ''}</span> `
+    + `<span class="rc">${r.tiesWon}–${r.tiesLost}</span></li>`;
+  const cards = snapshot.divisions.map((d) => `
+      <div class="pcard"><button class="ph" data-div="${escapeHtml(d.name)}">${escapeHtml(d.name)}</button><ol>${d.standings.map(row).join('')}</ol></div>`).join('');
+  return `<section class="podiums" aria-label="Final placings">${cards}</section>`;
+}
+
 /**
  * One division's page in two parts around the video: `top` (when it was updated, the
  * division tabs) and `rest` (Watch, standings, ties). `open` maps tie keys someone opened or
  * closed; `streams` maps divisions to stream links; `watching` is the division whose video is open.
+ * Once the event is over the overall table leads `top`, and `division` may be '' (none picked yet).
  */
 export function renderParts(snapshot, { division, open = new Map(), now = Date.now(), streams = {}, watching = null }) {
-  const d = snapshot.divisions.find((x) => x.name === division) ?? snapshot.divisions[0];
+  const final = isFinal(snapshot);
+  const d = snapshot.divisions.find((x) => x.name === division) ?? (final ? null : snapshot.divisions[0]);
   const when = new Date(snapshot.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const divs = snapshot.divisions.map((x) => `<button data-div="${escapeHtml(x.name)}" aria-pressed="${x.name === d?.name}">${escapeHtml(x.name)}</button>`).join('');
-  if (!d) return { top: '<p class="note">The scoreboard will show here once the event starts.</p>', rest: '' };
+  if (!d && !final) return { top: '<p class="note">The scoreboard will show here once the event starts.</p>', rest: '' };
+  const finished = final ? finalWhen(snapshot.updatedAt) : null;
+  const top = `
+    <p class="updated" data-testid="updated">${finished ? `Final results · ${finished.date} · ${finished.time}` : `Updated ${when} · ${ago(snapshot.updatedAt, now)}`}</p>
+    ${final ? heroHtml(snapshot) + podiumsHtml(snapshot) : ''}<nav class="divs" aria-label="Divisions">${divs}</nav>`;
+  if (!d) return { top, rest: '<p class="note" data-testid="pick">Tap an age group for its standings, ties and match scores.</p>' };
   const hasStream = Boolean(streamSource(streams?.[d.name]));
   // A division with a second camera on another court: "U17/U19 B" in the streams file gets its
   // own Watch button, and the division's own link becomes camera A. Ties still open camera A.
@@ -178,9 +247,7 @@ export function renderParts(snapshot, { division, open = new Map(), now = Date.n
     ? rounds.map((r) => `<h3 class="title small">Round ${r}</h3>${d.ties.filter((t) => t.round === r).map((t) => tieHtml(d.name, t, open, hasStream)).join('')}`).join('')
     : '<p class="note">The schedule will show here soon.</p>';
   return {
-    top: `
-    <p class="updated" data-testid="updated">Updated ${when} · ${ago(snapshot.updatedAt, now)}</p>
-    <nav class="divs" aria-label="Divisions">${divs}</nav>`,
+    top,
     rest: `${watch}
     ${standingsHtml(d)}
     <section aria-labelledby="ties"><div class="ties-head"><h2 id="ties" class="title">Ties</h2>${allButton}</div>${ties}</section>`,
@@ -234,13 +301,35 @@ export function start({ fetcher = fetch, timers = true } = {}) {
   const rest = app.querySelector('.sb-rest');
   // Remembering the division is a nicety: some phones block storage inside the club site's frame.
   const saved = (() => { try { const s = window.localStorage; s.getItem('x'); return s; } catch { return null; } })();
-  const state = { snapshot: null, streams: {}, division: decodeURIComponent(location.hash.slice(1)) || saved?.getItem('ncbcc_division') || '', open: new Map(), failed: false, watching: null };
+  const linked = decodeURIComponent(location.hash.slice(1)); // a link to one age group, e.g. #U13
+  const state = { snapshot: null, streams: {}, division: linked || saved?.getItem('ncbcc_division') || '', open: new Map(), failed: false, watching: null };
+  let firstLoad = true;
   const track = (name, params) => window.gtag?.('event', name, params);
   const intervals = [];
   const every = (fn, ms) => { if (timers) intervals.push(setInterval(fn, ms)); };
 
+  // The page's name (header, browser tab) and, once the event is over, the note at the bottom.
+  // After the event the header is one line, the full name with the year ("NorCal Badminton Club
+  // Championship 2026"), taken from the line under it, which then steps aside.
+  const brand = document.getElementById('brand');
+  const sub = document.getElementById('brand-sub');
+  const foot = document.getElementById('foot');
+  const name = () => {
+    const ev = eventName(state.snapshot);
+    if (!isFinal(state.snapshot)) {
+      document.title = `${ev} Live Scores`;
+      if (brand) brand.textContent = `${ev} Live`;
+      if (sub) sub.hidden = false;
+      return;
+    }
+    document.title = `${ev} Results`;
+    if (brand) brand.textContent = sub ? `${sub.textContent.trim()} ${finalWhen(state.snapshot.updatedAt).year}` : ev;
+    if (sub) sub.hidden = true;
+    if (foot) foot.textContent = `Final results of ${ev}, ${finalWhen(state.snapshot.updatedAt).date}.`;
+  };
   const draw = () => {
     if (!state.snapshot) return;
+    name();
     const parts = renderParts(state.snapshot, { division: state.division, open: state.open, streams: state.streams, watching: state.watching });
     top.innerHTML = parts.top;
     rest.innerHTML = parts.rest + (state.failed ? '<p class="note">Couldn\'t refresh just now; trying again.</p>' : '');
@@ -263,7 +352,12 @@ export function start({ fetcher = fetch, timers = true } = {}) {
     if (live.status === 'fulfilled') {
       state.snapshot = live.value;
       state.failed = false;
-      if (!state.snapshot.divisions.some((d) => d.name === state.division)) state.division = state.snapshot.divisions[0]?.name ?? '';
+      // After the event everyone starts with no age group picked (the overall table is on top),
+      // whatever this browser looked at on the day; a link to one age group still opens it.
+      const final = isFinal(state.snapshot);
+      if (final && firstLoad && !linked) state.division = '';
+      firstLoad = false;
+      if (!state.snapshot.divisions.some((d) => d.name === state.division)) state.division = final ? '' : state.snapshot.divisions[0]?.name ?? '';
     } else {
       state.failed = true;
       if (!state.snapshot) top.innerHTML = '<p class="note">Couldn\'t load the scores. Check your connection; trying again.</p>';
@@ -285,6 +379,7 @@ export function start({ fetcher = fetch, timers = true } = {}) {
     player = null;
     state.watching = null;
     app.classList.remove('watching');
+    box.classList.remove('ended');
     box.hidden = true;
     box.innerHTML = '';
   };
@@ -295,6 +390,21 @@ export function start({ fetcher = fetch, timers = true } = {}) {
     if (!source) return;
     if (!swap && state.watching === division) { box.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); return; }
     closeVideo();
+    if (isFinal(state.snapshot)) {
+      // The event is over: the box says so, instead of a player that would only show "offline".
+      state.watching = division;
+      showing = source; // so the 30-second check sees nothing new and leaves the box alone
+      if (!swap) track('watch_live', { division, placement });
+      const ev = eventName(state.snapshot);
+      box.classList.add('ended');
+      box.innerHTML = `<div class="player-head"><b>▶ ${escapeHtml(division)} Live</b>
+        <button class="player-close" data-close aria-label="Close">✕</button></div>
+        <p class="ended-note">The live stream has ended. ${escapeHtml(ev)} was streamed live on ${source.kind === 'twitch' ? 'Twitch' : 'YouTube'} on ${finalWhen(state.snapshot.updatedAt).day} — thanks for watching!</p>`;
+      box.hidden = false;
+      draw();
+      if (!swap) box.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      return;
+    }
     const ticket = opening;
     state.watching = division;
     showing = source;
