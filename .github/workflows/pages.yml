@@ -10,12 +10,14 @@ permissions:
   id-token: write
 concurrency:
   group: pages
-  cancel-in-progress: true # only the newest scores matter
+  # Let a running publish finish (stopping one midway can make the next fail); while it runs,
+  # only the newest waiting scores are kept, so the page still gets the latest.
+  cancel-in-progress: false
 jobs:
   deploy:
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,4 +26,11 @@ jobs:
         with:
           path: .
       - id: deployment
+        uses: actions/deploy-pages@v4
+        continue-on-error: true # GitHub sometimes answers "Deployment failed, try again later"
+      - name: Wait, then try once more
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+      - id: retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
