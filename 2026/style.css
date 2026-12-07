@@ -89,7 +89,7 @@ table.standings { width: 100%; border-collapse: collapse; font-size: 14px; }
    per age group (two across on a phone, four on a computer), always on top. */
 :root { --gold: #f2c14e; --gold-bg: #fff4d1; }
 @media (prefers-color-scheme: dark) { :root { --gold-bg: #3a2f10; } }
-.hero { position: relative; overflow: hidden; margin: 0 0 12px; padding: 16px 14px 14px; border-radius: 16px; text-align: center; color: #fff;
+.hero { position: relative; overflow: hidden; margin: 12px 0; padding: 16px 14px 14px; border-radius: 16px; text-align: center; color: #fff;
   background: radial-gradient(120% 90% at 50% 0%, #2a4f93 0%, #13294f 65%); box-shadow: var(--shadow); }
 .hero .spark { font-size: 18px; letter-spacing: 6px; }
 .hero .kicker { margin: 6px 0 0; font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); }
@@ -112,6 +112,7 @@ table.standings { width: 100%; border-collapse: collapse; font-size: 14px; }
 .pcard .lots-mark { color: var(--muted); font-weight: 400; }
 .player.ended { position: static; }
 .ended-note { margin: 0; padding: 14px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; font-size: 15px; line-height: 1.45; }
-.foot { padding-bottom: 56px; } /* room for the view count */
+.foot { margin-inline: auto; padding-bottom: 56px; } /* centred under the page like the rest (.note's margin would pin it left); room for the view count */
+.foot.final { text-align: right; }
 .views { position: fixed; right: 10px; bottom: 10px; font-size: 12px; font-weight: 600; color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 5px 11px; box-shadow: var(--shadow); }
 .views[hidden] { display: none; }

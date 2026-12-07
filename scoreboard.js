@@ -220,7 +220,8 @@ function podiumsHtml(snapshot) {
  * One division's page in two parts around the video: `top` (when it was updated, the
  * division tabs) and `rest` (Watch, standings, ties). `open` maps tie keys someone opened or
  * closed; `streams` maps divisions to stream links; `watching` is the division whose video is open.
- * Once the event is over the overall table leads `top`, and `division` may be '' (none picked yet).
+ * Once the event is over the banner and podium cards lead `top` (the date and time move to the
+ * note at the bottom), and `division` may be '' (none picked yet).
  */
 export function renderParts(snapshot, { division, open = new Map(), now = Date.now(), streams = {}, watching = null }) {
   const final = isFinal(snapshot);
@@ -228,10 +229,8 @@ export function renderParts(snapshot, { division, open = new Map(), now = Date.n
   const when = new Date(snapshot.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const divs = snapshot.divisions.map((x) => `<button data-div="${escapeHtml(x.name)}" aria-pressed="${x.name === d?.name}">${escapeHtml(x.name)}</button>`).join('');
   if (!d && !final) return { top: '<p class="note">The scoreboard will show here once the event starts.</p>', rest: '' };
-  const finished = final ? finalWhen(snapshot.updatedAt) : null;
   const top = `
-    <p class="updated" data-testid="updated">${finished ? `Final results · ${finished.date} · ${finished.time}` : `Updated ${when} · ${ago(snapshot.updatedAt, now)}`}</p>
-    ${final ? heroHtml(snapshot) + podiumsHtml(snapshot) : ''}<nav class="divs" aria-label="Divisions">${divs}</nav>`;
+    ${final ? heroHtml(snapshot) + podiumsHtml(snapshot) : `<p class="updated" data-testid="updated">Updated ${when} · ${ago(snapshot.updatedAt, now)}</p>`}<nav class="divs" aria-label="Divisions">${divs}</nav>`;
   if (!d) return { top, rest: '<p class="note" data-testid="pick">Tap an age group for its standings, ties and match scores.</p>' };
   const hasStream = Boolean(streamSource(streams?.[d.name]));
   // A division with a second camera on another court: "U17/U19 B" in the streams file gets its
@@ -325,7 +324,12 @@ export function start({ fetcher = fetch, timers = true } = {}) {
     document.title = `${ev} Results`;
     if (brand) brand.textContent = sub ? `${sub.textContent.trim()} ${finalWhen(state.snapshot.updatedAt).year}` : ev;
     if (sub) sub.hidden = true;
-    if (foot) foot.textContent = `Final results of ${ev}, ${finalWhen(state.snapshot.updatedAt).date}.`;
+    const done = finalWhen(state.snapshot.updatedAt);
+    if (foot) {
+      // The date and time stay together (no-break spaces), so a narrow phone breaks the line after the name.
+      foot.textContent = `Final results of ${ev}, ${`${done.date}, ${done.time}`.replace(/ /g, '\u00a0')}.`;
+      foot.classList.add('final'); // on the right
+    }
   };
   const draw = () => {
     if (!state.snapshot) return;
