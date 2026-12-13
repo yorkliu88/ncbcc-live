@@ -21,6 +21,12 @@
   .cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
   .card { background: var(--surface); border-radius: 20px; padding: 28px 30px; box-shadow: 0 1px 2px rgba(10,20,40,.06), 0 10px 28px rgba(10,20,40,.08); display: flex; flex-direction: column; }
   h2 { font-size: 15px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); font-weight: 750; }
+  h2 a { color: inherit; text-decoration: none; border-bottom: 2px solid rgba(37,125,224,.35); }
+  h2 a:hover { border-bottom-color: var(--accent); }
+  h2 a::after { content: " \2197"; }
+  h2 a[href^="#"]::after { content: " \2193"; }
+  .watch { font-weight: 600; text-decoration: none; }
+  .watch:hover { text-decoration: underline; }
   .big { font-size: 76px; font-weight: 800; letter-spacing: -.03em; line-height: 1; margin-top: 16px; font-variant-numeric: tabular-nums; }
   .big-lbl { font-size: 18px; color: var(--muted); margin-top: 6px; font-weight: 550; }
   .rows { margin-top: 22px; border-top: 2px solid var(--rule); padding-top: 8px; }
@@ -61,7 +67,7 @@
 
   <div class="cols">
     <section class="card">
-      <h2>Website</h2>
+      <h2><a href="https://www.risingstarsinfinite.com/norcal-badminton-club-championship">Website</a></h2>
       <div class="big">1,555</div>
       <div class="big-lbl">visitors</div>
       <div class="rows">
@@ -71,7 +77,7 @@
       </div>
     </section>
     <section class="card">
-      <h2>Live scores &amp; standings</h2>
+      <h2><a href="https://www.risingstarsinfinite.com/norcal-badminton-club-championship/live-scores">Live scores &amp; standings</a></h2>
       <div class="big">837</div>
       <div class="big-lbl">fans following live scores</div>
       <div class="rows">
@@ -81,7 +87,7 @@
       </div>
     </section>
     <section class="card">
-      <h2>Live streaming</h2>
+      <h2><a href="#courts">Live streaming</a></h2>
       <div class="big">655</div>
       <div class="big-lbl">stream viewers</div>
       <div class="rows">
@@ -92,19 +98,19 @@
     </section>
   </div>
 
-  <section class="panel">
+  <section class="panel" id="courts">
     <h3>Live streams by court</h3>
-    <p>One camera on each court, live from late morning to the last match.</p>
+    <p>One camera on each court, live from late morning to the last match. Each court's full-day recording is linked on the right.</p>
     <div class="scroll">
       <table>
-        <thead><tr><th>Court</th><th>Live</th><th>Viewers</th><th>Stream opens</th><th>Most at once</th><th>Hours watched</th></tr></thead>
+        <thead><tr><th>Court</th><th>Live</th><th>Viewers</th><th>Stream opens</th><th>Most at once</th><th>Hours watched</th><th>Recording</th></tr></thead>
         <tbody>
-          <tr><td class="court">U11</td><td>11:48 AM – 7:49 PM</td><td><div class="uv"><div class="bar"><span style="width:78.3%"></span></div><b>166</b></div></td><td>324</td><td>15</td><td>24</td></tr>
-          <tr><td class="court">U13 / U15</td><td>11:31 AM – 8:33 PM</td><td><div class="uv"><div class="bar"><span style="width:100%"></span></div><b>212</b></div></td><td>545</td><td>21</td><td>54</td></tr>
-          <tr><td class="court">U17 / U19 · A</td><td>11:29 AM – 8:36 PM</td><td><div class="uv"><div class="bar"><span style="width:74.1%"></span></div><b>157</b></div></td><td>394</td><td>11</td><td>27</td></tr>
-          <tr><td class="court">U17 / U19 · B</td><td>11:27 AM – 8:36 PM</td><td><div class="uv"><div class="bar"><span style="width:56.6%"></span></div><b>120</b></div></td><td>271</td><td>8</td><td>18</td></tr>
+          <tr><td class="court">U11</td><td>11:48 AM – 7:49 PM</td><td><div class="uv"><div class="bar"><span style="width:78.3%"></span></div><b>166</b></div></td><td>324</td><td>15</td><td>24</td><td><a class="watch" href="https://youtu.be/RScg2YF0p7A">Watch</a></td></tr>
+          <tr><td class="court">U13 / U15</td><td>11:31 AM – 8:33 PM</td><td><div class="uv"><div class="bar"><span style="width:100%"></span></div><b>212</b></div></td><td>545</td><td>21</td><td>54</td><td><a class="watch" href="https://youtu.be/IOspEi-yke4">Watch</a></td></tr>
+          <tr><td class="court">U17 / U19 · A</td><td>11:29 AM – 8:36 PM</td><td><div class="uv"><div class="bar"><span style="width:74.1%"></span></div><b>157</b></div></td><td>394</td><td>11</td><td>27</td><td><a class="watch" href="https://youtu.be/KSRSZuKz_04">Watch</a></td></tr>
+          <tr><td class="court">U17 / U19 · B</td><td>11:27 AM – 8:36 PM</td><td><div class="uv"><div class="bar"><span style="width:56.6%"></span></div><b>120</b></div></td><td>271</td><td>8</td><td>18</td><td><a class="watch" href="https://youtu.be/Jqv26w1ty5U">Watch</a></td></tr>
         </tbody>
-        <tfoot><tr><td>All 4 courts</td><td></td><td><div class="uv"><b>655</b></div></td><td>1,534</td><td></td><td>124</td></tr></tfoot>
+        <tfoot><tr><td>All 4 courts</td><td></td><td><div class="uv"><b>655</b></div></td><td>1,534</td><td></td><td>124</td><td></td></tr></tfoot>
       </table>
     </div>
   </section>

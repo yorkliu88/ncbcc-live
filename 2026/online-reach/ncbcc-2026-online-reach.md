@@ -22,6 +22,14 @@ All numbers are totals for the whole NCBCC 2026 event online (sign-ups, schedule
 | Live streaming | 35.3 hours streamed | Hours streamed live across the 4 courts, from late morning to the last match |
 | Recordings | 4 full-day recordings, 35.2 hours | Every court's full day of matches, free to watch again on the NCBCC results page at risingstarsinfinite.com |
 
+## Links
+
+- NCBCC on the RisingStars website: https://www.risingstarsinfinite.com/norcal-badminton-club-championship
+- Live scores, standings and results: https://www.risingstarsinfinite.com/norcal-badminton-club-championship/live-scores
+- Online reach page (these numbers): https://yorkliu88.github.io/ncbcc-live/2026/online-reach/
+- Full-day court recordings (YouTube): U11 https://youtu.be/RScg2YF0p7A · U13/U15 https://youtu.be/IOspEi-yke4 ·
+  U17/U19 court A https://youtu.be/KSRSZuKz_04 · U17/U19 court B https://youtu.be/Jqv26w1ty5U
+
 ## Live streams by court
 
 | Court | Live from | To | Viewers | Stream opens | Most watching at once | Hours watched |
