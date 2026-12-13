@@ -74,11 +74,20 @@ export function streamVideoId(u) {
     : ['live', 'embed'].includes(parts[0]) ? parts[1] : null;
   return id && /^[\w-]{11}$/.test(id) ? id : null;
 }
+/**
+ * Where a YouTube link says to start, in whole seconds: "t" or "start" as 95, 95s, 1m35s or 1h2m3s.
+ * Anything else starts at the beginning (0).
+ */
+function startSeconds(url) {
+  const raw = url.searchParams.get('t') ?? url.searchParams.get('start') ?? '';
+  const m = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/.exec(raw);
+  return m && raw ? Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0) : 0;
+}
 const TWITCH_HOSTS = new Set(['twitch.tv', 'www.twitch.tv', 'm.twitch.tv']);
-/** What a stream link plays: { kind: 'youtube', id }, { kind: 'twitch', channel }, or null. */
+/** What a stream link plays: { kind: 'youtube', id, start }, { kind: 'twitch', channel }, or null. */
 export function streamSource(u) {
   const id = streamVideoId(u);
-  if (id) return { kind: 'youtube', id };
+  if (id) return { kind: 'youtube', id, start: startSeconds(new URL(u)) };
   if (typeof u !== 'string') return null;
   let url;
   try { url = new URL(u); } catch { return null; }
@@ -98,7 +107,7 @@ export function twitchParents(host, ancestors) {
   return [...new Set([host, ...outer])].filter((h) => /^[a-z0-9.-]+$/i.test(h));
 }
 /** The same video, however its link is written. */
-const sameSource = (a, b) => Boolean(a && b) && a.kind === b.kind && (a.id ?? a.channel) === (b.id ?? b.channel);
+const sameSource = (a, b) => Boolean(a && b) && a.kind === b.kind && (a.id ?? a.channel) === (b.id ?? b.channel) && a.start === b.start;
 const watchButton = (division, placement, cls, text) =>
   `<button class="${cls}" data-watch="${placement}" data-division="${escapeHtml(division)}">${text}</button>`;
 
@@ -236,7 +245,14 @@ export function renderParts(snapshot, { division, open = new Map(), now = Date.n
   // A division with a second camera on another court: "U17/U19 B" in the streams file gets its
   // own Watch button, and the division's own link becomes camera A. Ties still open camera A.
   const more = Object.keys(streams ?? {}).filter((k) => k.startsWith(`${d.name} `) && streamSource(streams[k])).sort();
-  const tabButton = (key, label) => (watching !== key ? watchButton(key, 'tab', 'watch', `▶ Watch ${escapeHtml(label)} Live`) : '');
+  // After the event a YouTube link is the recording: "▶ Watch U11 recording", or with two cameras
+  // "▶ Court A recording" / "▶ Court B recording". A Twitch link only says the stream has ended.
+  const tabButton = (key, label) => {
+    if (watching === key) return '';
+    if (!final || streamSource(streams[key])?.kind !== 'youtube') return watchButton(key, 'tab', 'watch', `▶ Watch ${escapeHtml(label)} Live`);
+    const court = more.length ? (key === d.name ? 'A' : key.slice(d.name.length + 1)) : null;
+    return watchButton(key, 'tab', 'watch', court ? `▶ Court ${escapeHtml(court)} recording` : `▶ Watch ${escapeHtml(d.name)} recording`);
+  };
   const buttons = [hasStream ? tabButton(d.name, more.length ? `${d.name} A` : d.name) : '', ...more.map((k) => tabButton(k, k))].filter(Boolean);
   const watch = buttons.length > 1 ? `<div class="watch-row">${buttons.join('')}</div>` : buttons.join(''); // side by side
   const rounds = [...new Set(d.ties.map((t) => t.round))].sort((a, b) => a - b);
@@ -387,6 +403,13 @@ export function start({ fetcher = fetch, timers = true } = {}) {
     box.hidden = true;
     box.innerHTML = '';
   };
+  // A camera's name when its division has two: "U17/U19" is court A once "U17/U19 B" is listed.
+  const cameraName = (key) => {
+    const second = /^(.+) ([A-Z])$/.exec(key);
+    if (second && streamSource(state.streams?.[second[1]])) return `${second[1]} court ${second[2]}`;
+    const hasB = Object.keys(state.streams ?? {}).some((k) => k.startsWith(`${key} `) && streamSource(state.streams[k]));
+    return hasB ? `${key} court A` : key;
+  };
   // `swap`: the streams file changed under an open video, so it changes over quietly (no tap to
   // count, no scrolling the viewer back up).
   const openVideo = async (division, placement, { swap = false } = {}) => {
@@ -394,8 +417,9 @@ export function start({ fetcher = fetch, timers = true } = {}) {
     if (!source) return;
     if (!swap && state.watching === division) { box.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); return; }
     closeVideo();
-    if (isFinal(state.snapshot)) {
-      // The event is over: the box says so, instead of a player that would only show "offline".
+    const final = isFinal(state.snapshot);
+    if (final && source.kind === 'twitch') {
+      // The event is over: a Twitch channel would only show "offline", so the box says so instead.
       state.watching = division;
       showing = source; // so the 30-second check sees nothing new and leaves the box alone
       if (!swap) track('watch_live', { division, placement });
@@ -414,7 +438,9 @@ export function start({ fetcher = fetch, timers = true } = {}) {
     showing = source;
     app.classList.add('watching');
     if (!swap) track('watch_live', { division, placement });
-    box.innerHTML = `<div class="player-head"><b>▶ ${escapeHtml(division)} Live</b>
+    // After the event a YouTube link is the recording: "▶ U11 recording", or "▶ U17/U19 court B recording".
+    const title = final ? `▶ ${escapeHtml(cameraName(division))} recording` : `▶ ${escapeHtml(division)} Live`;
+    box.innerHTML = `<div class="player-head"><b>${title}</b>
       <button class="player-close" data-close aria-label="Close the video">✕</button></div>
       <div class="player-frame"><div class="player-video"></div></div>`;
     box.hidden = false;
@@ -448,7 +474,7 @@ export function start({ fetcher = fetch, timers = true } = {}) {
       videoId: source.id,
       width: '100%',
       height: '100%',
-      playerVars: { playsinline: 1, rel: 0, autoplay: 1, mute: 1 },
+      playerVars: { playsinline: 1, rel: 0, autoplay: 1, mute: 1, ...(source.start > 0 ? { start: source.start } : {}) },
       events: {
         onStateChange: (e) => {
           if (e.data === YT.PlayerState.PLAYING) playing(() => player?.getPlayerState?.() === YT.PlayerState.PLAYING);
